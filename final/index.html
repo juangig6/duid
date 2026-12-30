@@ -1,0 +1,662 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>毒駕案件之時空分布視覺化分析（第一組 期末完整版）</title>
+<style>
+/* =====================================================================
+   第一組 毒駕時空分布視覺化系統｜期末完整版 v2（115/12/07）
+   - 離線可用：d3、topojson 與所有資料都在本資料夾（lib/、data/），直接點兩下 index.html 即可開啟
+   - 每個視圖都有：圖名（h2）、圖例（.legend）、簡要說明（.note），並標示原負責組員
+   - 色彩：毒駕 #d9581a、酒駕 #00897b；類別色依固定順序取用（已用色盲驗證程式檢查）
+   ===================================================================== */
+:root{--bg:#fffcf8;--ink:#2b211a;--mute:#6f6055;--line:#eadfd2;--card:#fbf3ea;--band:#f4dfc8;
+ --dui:#d9581a;--alc:#00897b;--c2:#2f6fd6;--c4:#9a5ab5;--c5:#a8781a;--grey:#e6e0d9}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Noto Sans TC","Microsoft JhengHei","PingFang TC",system-ui,sans-serif}
+h1{font-size:clamp(24px,3vw,36px);line-height:1.15;margin:0 0 8px;font-weight:700}
+h2{font-size:19px;margin:0 0 6px}h3{font-size:16px;margin:12px 0 4px}
+.top{background:var(--band);padding:clamp(18px,2.5vw,32px) max(3vw,16px) 16px}
+.top p{margin:0;max-width:78ch}
+.kpis{display:flex;flex-wrap:wrap;gap:10px 30px;margin-top:12px}
+.kpi b{display:block;font-size:clamp(22px,2.6vw,30px);line-height:1.1}.kpi span{font-size:13px;color:var(--mute)}
+nav{display:flex;gap:4px;flex-wrap:wrap;padding:8px max(3vw,16px);border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--bg);z-index:5}
+nav a{padding:8px 12px;border-radius:8px;color:var(--ink);text-decoration:none;font-size:14.5px;min-height:40px;display:flex;align-items:center}
+nav a .nn{font-weight:600;font-size:12px;color:var(--mute);margin-right:5px}nav a.on .nn{color:var(--bg)}nav a:hover{background:var(--card)}nav a.on{background:var(--ink);color:var(--bg)}
+.view{display:none;padding:16px max(3vw,16px) 36px}.view.on{display:block}
+.owner{display:inline-block;font-size:12px;padding:1px 8px;border-radius:10px;background:var(--card);border:1px solid var(--line);color:var(--mute);margin-left:6px;vertical-align:2px;font-weight:400}
+.grid{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:20px}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:20px}
+@media(max-width:900px){.grid,.grid2{grid-template-columns:minmax(0,1fr)}}
+.ctl{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:6px 0 10px;font-size:14px}
+select,button,input[type=range]{font:inherit;font-size:14.5px}
+select,button{min-height:38px;padding:5px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);cursor:pointer}
+button.on{background:var(--ink);color:var(--bg)}
+.fig{position:relative;min-height:320px}.fig>svg,.fig>canvas{position:absolute;inset:0;width:100%;height:100%}
+#map{min-height:600px}#tl{min-height:190px}#shocmap{min-height:600px}
+.side{background:var(--card);border-radius:12px;padding:14px}
+.legend{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:13px;color:var(--mute);margin-top:6px;align-items:center}
+.legend i{display:inline-block;width:14px;height:14px;border-radius:3px;vertical-align:-2px;margin-right:4px}
+.note{font-size:13.5px;color:var(--mute);max-width:90ch}
+.cap{font-size:14px;margin:4px 0 8px;max-width:95ch}
+.cases{max-height:380px;overflow:auto;border-top:1px solid var(--line);margin-top:8px}
+.case{padding:7px 4px;border-bottom:1px solid var(--line);cursor:pointer;font-size:14px}.case:hover{background:var(--bg)}
+.badge{display:inline-block;padding:0 7px;border-radius:10px;font-size:12px;border:1px solid currentColor;margin-left:4px}
+.reader{position:fixed;right:0;bottom:0;width:min(580px,100%);max-height:82vh;overflow:auto;background:var(--bg);border:1px solid var(--line);border-radius:12px 0 0 0;box-shadow:0 -6px 30px #0003;padding:16px;display:none;z-index:9}
+.reader.on{display:block}.reader mark{background:#ffe2a8;color:#2b211a}
+.multi{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px}
+.multi .fig{min-height:250px}
+@media(max-width:900px){.multi{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.rows .r{display:grid;grid-template-columns:7em minmax(0,1fr) max-content;gap:8px;align-items:center;font-size:14px;margin:3px 0}
+.bar{height:16px;display:flex;gap:2px}.bar span{display:block;height:100%;border-radius:0 4px 4px 0}
+.num{text-align:right;font-variant-numeric:tabular-nums}
+table{border-collapse:collapse;width:100%;font-size:14px}td,th{border-bottom:1px solid var(--line);padding:6px;text-align:left;vertical-align:top}
+#tip{position:fixed;pointer-events:none;background:var(--ink);color:var(--bg);padding:6px 10px;border-radius:6px;font-size:13px;display:none;z-index:10;max-width:300px}
+.chips button{min-height:32px;padding:3px 10px;font-size:13.5px}
+.small{font-size:12px}
+.tag{display:inline-block;padding:1px 8px;border-radius:4px;color:#fff;font-size:12px}
+</style>
+</head>
+<body>
+<header class="top">
+<h1>毒駕案件之時空分布視覺化分析——以司法院裁判書開放資料為例</h1>
+<p>第一組（莊一桂、熊恩、蕭柏翰、林聖偉）期末完整版。2024/01–2026/07 地方法院刑法第 185-3 條毒駕判決 13,570 件；以規則 v5 擷取、院內 LLM 複核，每一筆都能回到判決原句查證。四篇論文各補一個環節：LegalVis（可查證擷取）、SHOC（熱點疊合比較）、CriPAV（強度×機率）、Peña-Araya（時空雙變數圖型選擇）。</p>
+<div class="kpis" id="kpis"></div>
+</header>
+<nav id="nav">
+<a href="#map-view" data-v="map-view"><b class="nn">1–2</b> 地圖＋時間軸</a>
+<a href="#shoc" data-v="shoc"><b class="nn">3</b> 熱點疊合比較</a>
+<a href="#st" data-v="st"><b class="nn">4</b> 毒駕×酒駕時空</a>
+<a href="#cripav" data-v="cripav"><b class="nn">5</b> 強度×機率</a>
+<a href="#hours" data-v="hours"><b class="nn">6</b> 查獲時段</a>
+<a href="#weather" data-v="weather"><b class="nn">7</b> 天氣</a>
+<a href="#drugs" data-v="drugs"><b class="nn">8</b> 依托咪酯</a>
+<a href="#courts" data-v="courts"><b class="nn">9</b> 法院案件量</a>
+<a href="#semantic" data-v="semantic"><b class="nn">10</b> 語意地圖</a>
+<a href="#quality" data-v="quality"><b class="nn">11</b> 資料品質與閱讀器</a>
+<a href="#about" data-v="about">方法與限制</a>
+</nav>
+
+<!-- 圖 1–2 主視圖 -->
+<section class="view" id="map-view">
+<div class="grid">
+<div>
+<h2>圖 1　全臺鄉鎮市區毒駕判決率與 Gi* 熱點<span class="owner">熊恩／蕭柏翰</span></h2>
+<div class="ctl">
+<label>指標 <select id="metric"><option value="rate">每十萬人年化判決率（經驗貝氏平滑）</option><option value="gi">Gi* 熱點（判決率，p&lt;.05）</option><option value="fdr">Gi* 熱點（FDR 校正後）</option><option value="share">毒駕占（毒＋酒）比例</option></select></label>
+<label>期間 <select id="period"><option value="all">全期</option></select></label>
+<button id="reset">清除選取</button>
+</div>
+<div class="fig" id="map"></div>
+<div class="legend" id="lg"></div>
+<p class="note" id="mapnote"></p>
+<h2 style="margin-top:16px">圖 2　每月判決數與修法時點<span class="owner">林聖偉（T2 時間軸刷選）</span></h2>
+<p class="cap">橫軸是<b>裁判月份</b>（不是查獲月份；從查獲到判決通常落後數月）。在長條上<b>拖曳框選</b>月份範圍（T2），右側會列出該期間各縣市每十萬人毒駕判決數；點選地圖縣市則只看該縣市。</p>
+<div class="fig" id="tl"></div>
+<div class="legend"><span><i style="background:var(--dui)"></i>毒駕</span><span><i style="background:var(--alc);opacity:.5"></i>酒駕（堆疊於上）</span><span>虛線＝刑法 §185-3 修正公布（115/11/20，資料期間之後）</span></div>
+</div>
+<aside class="side" id="side"></aside>
+</div>
+</section>
+
+<!-- 圖 3 SHOC -->
+<section class="view" id="shoc">
+<h2>圖 3　熱點疊合比較：A−B、B−A、A∩B<span class="owner">熊恩（SHOC）</span></h2>
+<p class="cap">SHOC 的作法：把兩組資料各自取「累計占總件數 X% 的最高判決率地區」當熱點，再疊在同一張圖看<b>只在 A</b>、<b>只在 B</b>、<b>A、B 共同</b>。期中原型已內建 DT1–DT5 五個任務；期末改以鄉鎮為格（期中為縣市），門檻由滑桿改為 10／20／30% 按鈕，保留四個任務：DT4 毒駕 vs 酒駕、DT1 前後期各自門檻、DT2 後期沿用前期門檻（看熱點是否擴散）、DT5 同一資料 30% vs 60%（看熱點向外延伸到哪裡）。</p>
+<div class="ctl chips" id="presets"></div>
+<div class="ctl">
+<b>A</b> <select id="aK"><option value="d">毒駕</option><option value="a">酒駕</option></select><select id="aP"></select>
+<b style="margin-left:10px">B</b> <select id="bK"><option value="d">毒駕</option><option value="a">酒駕</option></select><select id="bP"></select>
+<span style="margin-left:10px">門檻</span><span class="chips" id="thr"></span><span class="chips" style="margin-left:6px"><button id="carry" title="B 不自己累計，改用 A 的判決率門檻值（只在 A、B 同為毒駕或同為酒駕時可用）">B 沿用 A 門檻（DT2）</button></span>
+</div>
+<div class="grid"><div><div class="fig" id="shocmap"></div><div class="legend" id="shoclg"></div></div>
+<aside class="side" id="shocside"></aside></div>
+<p class="note">熱點以「鄉鎮件數 ÷ 人口」排序，排除人口未滿 1 萬的鄉鎮（避免 1 件就排第一）；件數含分局轄區按比例分配者。警政用途：按「DT2」讓後期沿用前期的判決率門檻值，可看路檢勤務調整後熱點是擴散還是收斂。這是<b>判決分布</b>的熱點，反映查緝與起訴的強度，不等於毒駕發生地。</p>
+</section>
+
+<!-- 圖 4 Peña-Araya -->
+<section class="view" id="st">
+<h2>圖 4　毒駕與酒駕的時空雙變數比較<span class="owner">林聖偉（Peña-Araya）</span></h2>
+<div class="ctl chips"><button data-st="sm" class="on">小倍數：每期一張（R1）</button><button data-st="mb">單張地圖＋迷你長條（R3）</button>
+<span class="note">滑過任一縣市，所有圖同步標示（跨圖高亮）</span></div>
+<p class="cap" id="stcap"></p>
+<div id="stbox"></div>
+<div class="legend" id="stlg"></div>
+<p class="note">指數＝該縣市該期每十萬人判決數 ÷ 全國同期平均（1.0＝與全國相同）。毒駕與酒駕各自對自己的全國平均，才能放在同一個軸上比較。Peña-Araya 實驗：要看「特定時間、多個地點」用小倍數較快；要看「單一地點的長期變化」用單圖＋長條較快。單位改用縣市（22 個），因為鄉鎮半年期件數太少。</p>
+</section>
+
+<!-- 圖 5 CriPAV -->
+<section class="view" id="cripav">
+<h2>圖 5　警察分局的強度 × 機率<span class="owner">蕭柏翰（CriPAV）</span></h2>
+<p class="cap">縱軸<b>強度</b>＝31 個月毒駕判決總件數；橫軸<b>機率</b>＝31 個月中「至少有 1 件」的月份比例（持續性，不是發生機率）。拖曳滑桿調整選取線斜率：往左只看件數（傳統熱點），往右只看持續性——件數不多但每月都有的分局，只看件數會漏掉。</p>
+<div class="ctl"><span>只看強度</span><input type="range" id="wsl" min="0" max="100" value="50" style="width:220px"><span>只看機率</span><span class="note" id="wtxt"></span>
+<label style="margin-left:12px">縣市 <select id="bcty"><option value="">全部</option></select></label></div>
+<div class="grid"><div><div class="fig" id="bfig" style="min-height:520px"></div><div class="legend" id="blg"></div></div>
+<aside class="side"><h3>走勢四型（季別件數占比的群中心）</h3><div class="fig" id="tfig" style="min-height:230px"></div><p class="small" style="color:var(--mute);margin:2px 0 6px">＊2026 Q3 只含 7 月，末端下降是資料只到 7 月，不是件數減少。</p><div id="bsel"></div></aside></div>
+<p class="note">走勢分群：每個分局的 11 季件數除以自身總件數（只看形狀、不看多寡），KMeans 分 4 群，依形狀命名，對應 CriPAV 專家歸納的「以前多／不久前多／最近才多／一直都有」。件數未滿 20 的分局不分群（灰點）。分局欄位只出現在約八成判決中（10,729 件）。</p>
+</section>
+
+<!-- 圖 6 時段 -->
+<section class="view" id="hours">
+<h2>圖 6　查獲時段：星期 × 小時<span class="owner">林聖偉（T7）</span></h2>
+<div class="ctl chips"><button data-hk="毒駕" class="on">毒駕</button><button data-hk="酒駕">酒駕</button></div>
+<div class="grid"><div><div class="fig" id="hfig" style="min-height:330px"></div><div class="legend" id="hlg"></div></div><aside class="side" id="hside"></aside></div>
+<p class="note"><b>涵蓋率：只有寫明查獲日期與時刻的判決能畫進來——毒駕 6,094 件，約為全期 13,570 件的 45%；其餘判決未載時刻，或在擷取期間（至 2026/01）之後。</b>時刻取自判決「○時○分許…為警攔查」句；星期由查獲日期推得（林聖偉擷取，2024/01–2026/01）。夜間比例高也反映路檢勤務排在夜間，不能直接解讀為「毒駕多在夜間發生」。</p>
+</section>
+
+<!-- 圖 7 天氣 -->
+<section class="view" id="weather">
+<h2>圖 7　天氣與毒駕：溫度分箱與迴歸係數<span class="owner">林聖偉</span></h2>
+<p class="cap">期中評估結論：天氣效果很弱（每升 1°C 約 +3%），畫在地圖上看不出來，所以改用分箱圖與係數圖。</p>
+<div class="grid2"><div><h3>各溫度區間的平均每日件數（指數）</h3><div class="fig" id="wfig1" style="min-height:300px"></div><div class="legend"><span><i style="background:var(--dui)"></i>毒駕</span><span><i style="background:var(--alc)"></i>酒駕</span><span>1.0＝該類別的整體平均</span></div></div>
+<div><h3>負二項迴歸發生率比（IRR，95% 信賴區間）</h3><div class="fig" id="wfig2" style="min-height:300px"></div><div class="legend"><span><i style="background:var(--dui)"></i>毒駕</span><span><i style="background:var(--alc)"></i>酒駕</span><span>IRR＞1 表示件數增加</span></div></div></div>
+<p class="note" id="wnote"></p>
+</section>
+
+<!-- 圖 8 依托咪酯 -->
+<section class="view" id="drugs">
+<h2>圖 8　依托咪酯（Etomidate）毒駕：各縣市首見月份與全國月趨勢<span class="owner">蕭柏翰</span></h2>
+<div class="fig" id="dfig" style="min-height:470px"></div>
+<div class="legend"><span><i style="background:var(--dui);border-radius:50%"></i>縣市首見月份（裁判月份；圓越大，累計件數越多）</span><span><i style="background:var(--dui);height:3px"></i>全國每月件數</span></div>
+<p class="note">期末改為<b>只計尿液檢出</b>依托咪酯者（扣案菸彈不算），所以首見月份由期中的 2024/12 修正為 2025/05、最高單月由 214 件修正為 121 件。判決月份落後查獲數月，實際出現時間更早。</p>
+</section>
+
+<!-- 圖 9 法院 -->
+<section class="view" id="courts">
+<h2>圖 9　各地方法院毒駕／酒駕判決量（2024/01–2026/07）<span class="owner">蕭柏翰</span></h2>
+<div class="legend"><span><i style="background:var(--dui)"></i>毒駕</span><span><i style="background:var(--alc)"></i>酒駕</span><span>右側數字＝毒駕件數／毒駕占（毒駕＋酒駕）比例</span></div>
+<div class="rows" id="crows"></div>
+<p class="note">司法行政用途：毒駕案件需尿液鑑驗、審理期程較長，可作為各地院人力配置參考。開放資料中另立資料夾的簡易庭（士林、沙鹿、豐原、竹北、馬公、金城）已併入所屬地院；占比＝毒駕 ÷（毒駕＋酒駕）。</p>
+</section>
+
+<!-- 圖 10 語意地圖 -->
+<section class="view" id="semantic">
+<h2>圖 10　判決「犯罪事實」語意地圖<span class="owner">莊一桂／林聖偉</span></h2>
+<div class="ctl chips"><span>上色依據</span><button data-sc="k" class="on">語意群</button><button data-sc="c">縣市（前 5）</button><button data-sc="y">裁判年份</button></div>
+<div class="grid"><div class="fig" id="sfig" style="min-height:540px"></div><aside class="side" id="slg"></aside></div>
+<p class="note">每一點是一件判決：犯罪事實段 TF-IDF（字元 2–3 gram）→ 截斷 SVD 50 維 → UMAP 投影，KMeans 分 5 群（對應 LegalVis 的 TF-IDF→SVD）。點擊開啟閱讀器。改用縣市或年份上色時，若顏色混在一起，表示判決寫法不因地區、年份而不同。372 件判決沒有語意座標（語意地圖為期中以 13,207 件計算，期末新增的 50 件主文再判案件等未重跑 UMAP，全文只在辦公室）。</p>
+</section>
+
+<!-- 圖 11 品質 -->
+<section class="view" id="quality">
+<h2>圖 11　擷取信心分數與待複核清單<span class="owner">莊一桂（LegalVis）</span></h2>
+<p class="cap">LegalVis 以信心門檻決定是否交人工；本組把地點擷取的信心分數 &lt; 0.9 者標為「待複核」，交院內 LLM（gemma4:31b）以「必須引用原句」的方式複核，未通過引文驗證者不採用。</p>
+<div class="grid2"><div><h3>地點信心分數分布（件）</h3><div class="fig" id="qfig" style="min-height:260px"></div><div class="legend" id="qlg"></div></div>
+<div><h3>定位層級（件）</h3><div class="rows" id="qlv"></div><h3>LLM 複核結果（高優先 390 件）</h3><div class="rows" id="qllm"></div></div></div>
+<h3>待複核清單（點選開啟閱讀器）</h3>
+<div class="ctl"><label>縣市 <select id="qcty"><option value="">全部</option></select></label><label>篩選 <select id="qf"><option value="rv">待複核（信心&lt;0.9 或待人工）</option><option value="llm">LLM 補上或改判者</option><option value="mask">判決遮蔽（LLM 無有效答案）</option></select></label><span class="note" id="qn"></span></div>
+<div class="cases" id="qlist" style="max-height:340px"></div>
+<p class="note">信心公式：地點 S = 3A + B − 3C（A 查獲字眼、B 駕駛字眼、C 非查獲字眼）；S≥3→0.9、0–2→0.7、&lt;0→0.4；兩版規則不一致→0.5；LLM 補上且引文通過→0.8。屬經驗分級，尚未校準；<b>信心 0.9 不代表 90% 正確率</b>。</p>
+</section>
+
+<section class="view" id="about">
+<h2>方法與限制</h2>
+<table><thead><tr><th style="width:9em">項目</th><th>做法</th><th>限制</th></tr></thead><tbody id="mt"></tbody></table>
+</section>
+
+<div class="reader" id="reader"></div>
+<div id="tip"></div>
+
+<script src="lib/d3.min.js"></script>
+<script src="lib/topojson-client.min.js"></script>
+<script src="data/summary.js"></script>
+<script src="data/towns.js"></script>
+<script src="data/counties.js"></script>
+<script src="data/cases-1.js"></script><script src="data/cases-2.js"></script>
+<script>
+"use strict";
+/* ---------------- 共用 ---------------- */
+// 資料：summary.js（統計彙整）與 cases.js（13,570 件判決）在 <script src> 載入，放在 window 上
+const D=window.SUMMARY, CASES=window.CASES;
+const C={dui:'#d9581a',alc:'#00897b',c2:'#2f6fd6',c4:'#9a5ab5',c5:'#a8781a',grey:'#e6e0d9',ink:'#2b211a',mute:'#6f6055',line:'#eadfd2'};
+// Gi* 類別色：橘＝熱點、藍＝冷點、灰＝不顯著（發散色，中間是中性灰）
+const GIC={'熱點99%':'#a8400c','熱點95%':'#f08a4b','不顯著':'#ebe6e0','冷點95%':'#9cc3e8','冷點99%':'#2f6fd6'};
+// 判決率用的單色（橘）6 級分位數色階
+const SEQ=['#fdeedd','#fbd2ad','#f6ad78','#ec864a','#cf5f22','#94400f'];
+const fmt=d3.format(','), pct=d3.format('.0%');
+// 把文字轉成安全的 HTML（判決原句可能含 < > 等符號）
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const tip=document.getElementById('tip');
+// 滑鼠提示框：顯示在游標右下方，靠近視窗邊緣時往內縮
+const showTip=(e,h)=>{tip.innerHTML=h;tip.style.display='block';tip.style.left=Math.min(e.clientX+12,innerWidth-310)+'px';tip.style.top=Math.min(e.clientY+12,innerHeight-120)+'px'};
+const hideTip=()=>tip.style.display='none';
+const PER=D.meta.periods, perName=p=>p.slice(0,4)+(p.endsWith('H1')?' 上半年':' 下半年');
+// 把 TopoJSON 轉成 GeoJSON；每個鄉鎮掛上自己的統計資料（f.d）
+const towns=topojson.feature(TOWNS_TOPO,TOWNS_TOPO.objects.towns).features;
+const counties=topojson.feature(COUNTIES_TOPO,COUNTIES_TOPO.objects.counties).features;
+const byCode=new Map(D.towns.map(t=>[t.code,t])); towns.forEach(f=>f.d=byCode.get(f.properties.TOWNCODE));
+const cName=f=>f.properties.COUNTYNAME.replace('台','臺');
+const isOff=n=>['金門縣','連江縣'].includes(n);
+const mainland=towns.filter(f=>!isOff(f.properties.COUNTYNAME));
+// 投影：麥卡托，依畫面大小自動縮放（金門、連江另畫小框）
+const proj=(W,H,pad=8)=>d3.geoMercator().fitExtent([[pad,pad],[W-pad,H-pad]],{type:'FeatureCollection',features:mainland});
+// 全域狀態：目前指標、期間、選取的縣市／鄉鎮、時間軸刷選範圍
+const S={metric:'rate',period:'all',county:null,town:null,brush:null};
+const cpop=new Map(D.counties.map(c=>[c.c,c.pop]));
+/* 縣市半年期件數（由月別加總） */
+const halfOf=m=>m.slice(0,4)+(+m.slice(4)<=6?'H1':'H2');
+// 縣市×半年期的毒駕／酒駕件數（由月別資料加總），給圖 4 用
+const CH=d3.rollup(D.monthly,v=>({d:d3.sum(v,x=>x.d),a:d3.sum(v,x=>x.a)}),r=>r.c,r=>halfOf(r.m));
+// 信心分數顏色：≥0.9 綠、0.7–0.8 黃褐、<0.7 紅、0 灰
+const confColor=v=>v>=.9?'#2b7a3e':v>=.7?'#a8781a':v>0?'#b3261e':'#6f6055';
+function axisStyle(g){g.attr('color',C.mute).selectAll('text').attr('font-size',11.5)}
+
+/* KPI */
+{const tot=D.counties.reduce((a,c)=>a+c.dui,0),pop=D.counties.reduce((a,c)=>a+c.pop,0);
+ const rv=CASES.filter(c=>c.rv).length;
+ document.getElementById('kpis').innerHTML=[[fmt(D.meta.n_dui),'毒駕判決 2024/01–2026/07'],[(tot/pop*1e5*12/31).toFixed(1),'全國年化每十萬人判決數'],
+ [D.meta.gi['熱點數']+'（FDR 後 '+D.meta.gi['FDR後熱點數']+'）','Gi* 熱點鄉鎮市區'],[fmt(D.meta.eto['件數']),'尿液檢出依托咪酯（'+D.meta.eto['縣市數']+' 縣市）'],[fmt(rv),'地點待複核（信心<0.9）']]
+ .map(([b,s])=>`<div class="kpi"><b>${b}</b><span>${s}</span></div>`).join('')}
+
+/* ---------------- 路由 ---------------- */
+let cur='map-view';
+const DRAW={'map-view':()=>{drawMap();drawTL();drawSide()},shoc:drawShoc,st:drawST,cripav:drawB,hours:drawHours,weather:drawWeather,drugs:drawDrug,courts:drawCourts,semantic:drawSem,quality:drawQ,about:drawAbout};
+// 分頁切換：依網址 # 決定顯示哪個視圖，並重畫該視圖
+function route(){const h=location.hash.slice(1)||'map-view';cur=DRAW[h]?h:'map-view';
+ document.querySelectorAll('.view').forEach(v=>v.classList.toggle('on',v.id===cur));
+ document.querySelectorAll('nav a').forEach(a=>a.classList.toggle('on',a.dataset.v===cur));DRAW[cur]()}
+addEventListener('hashchange',route);
+let rz;addEventListener('resize',()=>{clearTimeout(rz);rz=setTimeout(()=>DRAW[cur](),150)});
+
+/* ================= 圖 1–2 地圖 ================= */
+PER.forEach(p=>d3.select('#period').append('option').attr('value',p).text(perName(p)));
+// 依目前指標與期間，取出某鄉鎮要上色的值
+function val(t){if(!t)return null;const p=S.period;
+ if(S.metric==='rate')return p==='all'?t.rate:t.per[p][0];
+ if(S.metric==='share')return t.share;
+ if(S.metric==='gi')return p==='all'?t.gi:t.per[p][1];
+ if(S.metric==='fdr')return t.fdr?t.gi:'不顯著'}  /* FDR：熱點與冷點都要通過校正，否則視為不顯著 */
+// 建立色彩函式：Gi* 用類別色，其他用分位數色階
+function colorFn(){if(S.metric==='gi'||S.metric==='fdr')return v=>GIC[v]||C.grey;
+ const vals=D.towns.map(val).filter(v=>v!=null).sort(d3.ascending);return d3.scaleQuantile().domain(vals).range(SEQ)}
+// 畫圖 1 的圖例與說明文字
+function legendMap(c){const el=document.getElementById('lg');let h;
+ if(S.metric==='gi'||S.metric==='fdr')h=Object.entries(GIC).map(([k,v])=>`<span><i style="background:${v}"></i>${k}</span>`).join('');
+ else{const th=c.quantiles(),f=S.metric==='share'?d3.format('.0%'):d3.format('.1f');
+  h=c.range().map((r,i)=>`<span><i style="background:${r}"></i>${i===0?'≤'+f(th[0]):i===c.range().length-1?f(th[i-1])+'+':f(th[i-1])+'–'+f(th[i])}</span>`).join('')+(S.metric==='rate'?'<span>每十萬人／年</span>':'')}
+ el.innerHTML=h+'<span><i style="background:'+C.grey+'"></i>無資料</span>';
+ const n={rate:'顏色越深＝年化判決率越高（已用經驗貝氏法把小人口鄉鎮向全國平均收縮）。',gi:`Gi* 檢定鄉鎮與其鄰近地區是否「一起偏高」；p&lt;.05 熱點 ${D.meta.gi['熱點數']} 個。`,
+  fdr:`同時檢定 368 個鄉鎮，以 Benjamini-Hochberg FDR 5% 校正後只剩 ${D.meta.gi['FDR後熱點數']} 個熱點——全期熱點結論要保守解讀（期末新增）。`,share:'毒駕件數 ÷（毒駕＋酒駕）；雙北占比高、但判決率熱點在南部，兩個指標回答不同問題。'};
+ document.getElementById('mapnote').innerHTML=n[S.metric]+' 「熱點」指判決在空間上的聚集，不等於犯罪風險。點選鄉鎮可在右側看判決清單、開啟閱讀器。'}
+// 圖 1：鄉鎮面量圖＋縣市界線＋金門、連江小框；點鄉鎮會更新右側欄
+function drawMap(){const el=document.getElementById('map');if(!el.clientWidth)return;const W=el.clientWidth,H=el.clientHeight;
+ const pj=proj(W,H),path=d3.geoPath(pj),c=colorFn();legendMap(c);
+ const svg=d3.select(el).html('').append('svg').attr('viewBox',`0 0 ${W} ${H}`).attr('role','img').attr('aria-label','全臺鄉鎮毒駕判決率地圖');
+ const brushC=S.brush?brushCounty():null;
+ const draw=(sel,pf)=>sel.attr('d',pf).attr('fill',f=>f.d?c(val(f.d)):C.grey)
+  .attr('stroke',f=>S.town===f.properties.TOWNCODE?C.ink:'#fff').attr('stroke-width',f=>S.town===f.properties.TOWNCODE?2:.35)
+  .style('opacity',f=>(S.county&&cName(f)!==S.county)?.3:1).style('cursor','pointer')
+  .on('mousemove',(e,f)=>{const t=f.d;if(!t)return;showTip(e,`<b>${t.c}${t.t}</b><br>毒駕 ${t.dui.toFixed(0)} 件・年化 ${t.rate}／十萬人（原始 ${t.raw}）<br>毒駕占比 ${pct(t.share)}・${t.gi}${t.fdr?'（FDR 後仍顯著）':''}`)}).on('mouseleave',hideTip)
+  .on('click',(e,f)=>{S.town=f.properties.TOWNCODE;S.county=cName(f);drawMap();drawTL();drawSide(f.d)});
+ const g=svg.append('g');
+ draw(g.selectAll('path.t').data(mainland).join('path').attr('class','t'),path);
+ g.selectAll('path.c').data(counties.filter(f=>!isOff(cName(f)))).join('path').attr('d',path).attr('fill','none').attr('stroke',C.ink).attr('stroke-width',.6).attr('pointer-events','none');
+ const iw=Math.min(118,W*.2),ih=iw*.8;
+ [['金門縣','金門'],['連江縣','連江（馬祖）']].forEach(([cn,lab],i)=>{const off=towns.filter(f=>f.properties.COUNTYNAME===cn&&f.properties.TOWNNAME!=='烏坵鄉');
+  const ins=svg.append('g').attr('transform',`translate(8,${8+i*(ih+8)})`);
+  ins.append('rect').attr('width',iw).attr('height',ih).attr('fill','var(--bg)').attr('stroke',C.line).attr('rx',6);
+  ins.append('text').attr('x',6).attr('y',14).attr('font-size',11).attr('fill',C.mute).text(lab);
+  draw(ins.selectAll('path').data(off).join('path'),d3.geoPath(d3.geoMercator().fitExtent([[6,18],[iw-6,ih-6]],{type:'FeatureCollection',features:off})))});
+ svg.append('text').attr('x',W-8).attr('y',H-8).attr('text-anchor','end').attr('font-size',11).attr('fill',C.mute).text('資料：司法院裁判書開放資料；人口：內政部 2025/12');
+}
+/* 時間軸＋刷選 */
+// 時間軸月份：2024/01–2026/11（後 4 個月為資料尚未涵蓋，用來標示修法時點）
+const ALLM=d3.timeMonths(new Date(2024,0,1),new Date(2026,11,1)).map(d3.timeFormat('%Y%m'));
+// 圖 2：每月毒駕（橘）與酒駕（綠，堆疊）長條；d3.brushX 讓使用者拖曳框選期間（T2）
+function drawTL(){const el=document.getElementById('tl');if(!el.clientWidth)return;const W=el.clientWidth,H=el.clientHeight,m={l:42,r:12,t:22,b:24};
+ const rows=D.monthly.filter(r=>!S.county||r.c===S.county);
+ const by=new Map(d3.rollups(rows,v=>({d:d3.sum(v,x=>x.d),a:d3.sum(v,x=>x.a)}),r=>r.m));
+ const x=d3.scaleBand().domain(ALLM).range([m.l,W-m.r]).padding(.15);
+ const y=d3.scaleLinear().domain([0,d3.max([...by.values()],d=>d.d+d.a)||1]).nice().range([H-m.b,m.t]);
+ const svg=d3.select(el).html('').append('svg');
+ svg.append('g').selectAll('line').data(y.ticks(4)).join('line').attr('x1',m.l).attr('x2',W-m.r).attr('y1',y).attr('y2',y).attr('stroke',C.line);
+ const data=ALLM.map(k=>[k,by.get(k)||{d:0,a:0}]);
+ const inB=k=>!S.brush||(k>=S.brush[0]&&k<=S.brush[1]);
+ svg.append('g').selectAll('rect').data(data).join('rect').attr('x',d=>x(d[0])).attr('width',x.bandwidth()).attr('y',d=>y(d[1].a+d[1].d)).attr('height',d=>Math.max(0,y(d[1].d)-y(d[1].a+d[1].d)-1)).attr('fill',C.alc).attr('opacity',d=>inB(d[0])?.45:.15);
+ svg.append('g').selectAll('rect').data(data).join('rect').attr('x',d=>x(d[0])).attr('width',x.bandwidth()).attr('y',d=>y(d[1].d)).attr('height',d=>H-m.b-y(d[1].d)).attr('rx',2).attr('fill',C.dui).attr('opacity',d=>inB(d[0])?1:.3)
+  .on('mousemove',(e,d)=>showTip(e,`${d[0].slice(0,4)}/${d[0].slice(4)}<br>毒駕 ${d[1].d}・酒駕 ${d[1].a}`)).on('mouseleave',hideTip);
+ svg.append('g').attr('transform',`translate(0,${H-m.b})`).call(d3.axisBottom(x).tickValues(ALLM.filter((d,i)=>i%6===0)).tickFormat(d=>d.slice(0,4)+'/'+d.slice(4)).tickSizeOuter(0)).call(axisStyle);
+ svg.append('g').attr('transform',`translate(${m.l},0)`).call(d3.axisLeft(y).ticks(4).tickSize(0)).call(g=>g.select('.domain').remove()).call(axisStyle);
+ // 資料期間之後的區域＋修法線
+ const x0=x('202608');svg.append('rect').attr('x',x0).attr('y',m.t).attr('width',W-m.r-x0).attr('height',H-m.b-m.t).attr('fill','#f4efe9');
+ svg.append('text').attr('x',(x0+W-m.r)/2).attr('y',H-m.b-8).attr('text-anchor','middle').attr('font-size',11).attr('fill',C.mute).text('資料尚未涵蓋');
+ const xm=x('202611')+x.bandwidth()/2;svg.append('line').attr('x1',xm).attr('x2',xm).attr('y1',m.t-6).attr('y2',H-m.b).attr('stroke',C.ink).attr('stroke-dasharray','4 3');
+ svg.append('text').attr('x',xm-4).attr('y',m.t-8).attr('text-anchor','end').attr('font-size',11.5).attr('fill',C.ink).text('115/11/20 §185-3 修正公布：毒駕移至第 2 項');
+ svg.append('text').attr('x',m.l+2).attr('y',m.t-8).attr('font-size',11.5).attr('fill',C.mute).text((S.county||'全國')+'（件／月）');
+ const br=d3.brushX().extent([[m.l,m.t],[x0,H-m.b]]).on('end',e=>{if(!e.sourceEvent)return;
+  if(!e.selection){S.brush=null}else{const ks=ALLM.filter(k=>{const c=x(k)+x.bandwidth()/2;return c>=e.selection[0]&&c<=e.selection[1]});S.brush=ks.length?[ks[0],ks[ks.length-1]]:null}
+  drawTL();drawSide()});
+ const bg=svg.append('g').call(br);
+ if(S.brush)bg.call(br.move,[x(S.brush[0]),x(S.brush[1])+x.bandwidth()]);
+}
+// 刷選期間內各縣市年化每十萬人判決數（件數 ÷ 人口 × 10萬 × 12 ÷ 月數）
+function brushCounty(){const [a,b]=S.brush;const n=(+b.slice(0,4)-+a.slice(0,4))*12+(+b.slice(4)-+a.slice(4))+1;
+ return {n,rows:d3.rollups(D.monthly.filter(r=>r.m>=a&&r.m<=b),v=>d3.sum(v,x=>x.d),r=>r.c).map(([c,d])=>({c,d,r:d/cpop.get(c)*1e5*12/n})).sort((p,q)=>q.r-p.r)}}
+// 右側欄：刷選排行、點選鄉鎮的統計與判決清單；都沒選時顯示前 10 名
+function drawSide(t){const el=document.getElementById('side');
+ if(t){S.lastTown=t}else t=S.town?byCode.get(S.town):null;
+ let h='';
+ if(S.brush){const b=brushCounty();h+=`<h2>選取期間 ${S.brush[0].slice(0,4)}/${S.brush[0].slice(4)}–${S.brush[1].slice(0,4)}/${S.brush[1].slice(4)}（${b.n} 個月）</h2><p class="note">各縣市年化每十萬人毒駕判決數；再拖曳可改範圍，點空白處取消。</p><div class="rows">`+
+  b.rows.slice(0,10).map(r=>`<div class="r"><span>${r.c}</span><div class="bar"><span style="width:${r.r/b.rows[0].r*100}%;background:${C.dui}"></span></div><span class="num">${r.r.toFixed(1)}</span></div>`).join('')+'</div>'}
+ if(t){h+=`<h2 style="margin-top:10px">${t.c}${t.t}</h2><div class="rows">
+ <div class="r"><span>毒駕判決</span><span>${t.dui.toFixed(1)} 件（含分局轄區按比例分配）</span><span></span></div>
+ <div class="r"><span>年化判決率</span><span>${t.rate}／十萬人（平滑後；原始 ${t.raw}；人口 ${fmt(t.pop)}）</span><span></span></div>
+ <div class="r"><span>毒駕占比</span><span>${pct(t.share)}（酒駕 ${t.alc.toFixed(0)} 件）</span><span></span></div>
+ <div class="r"><span>Gi*</span><span><span class="tag" style="background:${GIC[t.gi]};color:${t.gi==='不顯著'?C.ink:'#fff'}">${t.gi}</span> z=${t.z}${t.fdr?'・FDR 後仍顯著':''}</span><span></span></div></div>
+ <p class="note">各期：${PER.map(p=>`${perName(p)} ${t.per[p][1]}`).join('、')}</p><div class="cases" id="clist"></div>`}
+ else if(!S.brush){const top=[...D.towns].filter(t=>t.pop>=20000).sort((a,b)=>b.rate-a.rate).slice(0,10);
+  h+=`<h2>年化判決率前 10 鄉鎮（人口≥2 萬）</h2><div class="rows">`+top.map(t=>`<div class="r"><span>${t.c.slice(0,2)}${t.t}</span><div class="bar"><span style="width:${t.rate/top[0].rate*100}%;background:${GIC[t.gi]==='#ebe6e0'?'#c9bfb4':GIC[t.gi]}"></span></div><span class="num">${t.rate}</span></div>`).join('')+
+  `</div><p class="note">長條顏色＝Gi* 類別；灰色＝單點偏高但周邊不高（非群聚）。持續五期皆為熱點（各期未做 FDR 校正，僅供參考）：${D.meta.gi['持續熱點'].join('、')}。</p>`}
+ el.innerHTML=h;
+ if(t){const cs=CASES.filter(c=>c.c===t.c&&c.t===t.t&&(!S.brush||(c.m>=S.brush[0]&&c.m<=S.brush[1])));
+  const L=document.getElementById('clist');L.innerHTML=`<p class="note">鄉鎮欄位明確者 ${cs.length} 件${S.brush?'（限選取期間）':''}；<span style="color:#b3261e">紅框＝待複核</span></p>`+cs.slice(0,300).map(caseRow).join('');bindCases(L,cs)}}
+// 判決清單的一列：月份、品項、信心分數徽章、待複核徽章
+const caseRow=c=>`<div class="case" data-id="${esc(c.id)}"><b>${c.m.slice(0,4)}/${c.m.slice(4)}</b> ${esc(c.dr||'品項未擷取')} <span class="badge" style="color:${confColor(c.lc)}">地點信心 ${c.lc}</span>${c.rv?'<span class="badge" style="color:#b3261e">待複核</span>':''}<br><span class="note small">${esc(c.id)}　${esc(c.c)}${esc(c.t)}</span></div>`;
+// 清單每一列綁定點擊事件 → 開啟閱讀器
+function bindCases(el,cs){const m=new Map(cs.map(c=>[c.id,c]));el.querySelectorAll('.case').forEach(n=>n.onclick=()=>openReader(m.get(n.dataset.id)))}
+// 判決閱讀器（LegalVis 精神）：欄位、信心、LLM 引文、地點與品項來源句（以黃底標出擷取到的字）
+// 濃度欄原為 JSON 字串（如 {"甲基安非他命": "3213"}），轉成「甲基安非他命 3,213；…」方便閱讀
+// v2.3：保留比較符號——擷取值帶 > / < 者改寫為「大於／小於」；擷取值只有數字、但品項來源句寫「大於、超過、高於、逾 4000」或「4000 以上」者，依來源句補回
+function fmtConc(v,src){if(!v)return '—';const s=(src||'').replace(/[,，]/g,'');
+ const num=x=>(+x).toLocaleString();
+ try{const o=JSON.parse(v);return Object.entries(o).map(([k,x])=>{
+  let m=/^\s*([<>＞＜])\s*(\d+)\s*$/.exec(x);if(m)return `${k} ${/[>＞]/.test(m[1])?'大於':'小於'} ${num(m[2])}`;
+  if(!/^\d+$/.test(x))return `${k} ${x}`;
+  m=new RegExp('(大於|超過|高於|逾|>|＞)\\s*'+x+'(?!\\d)').exec(s);if(m)return `${k} ${/[>＞]/.test(m[1])?'大於':m[1]} ${num(x)}`;
+  if(new RegExp('(?<!\\d)'+x+'\\s*(ng\\/m[lL])?\\s*以上').test(s))return `${k} ${num(x)} 以上`;
+  return `${k} ${num(x)}`}).join('；')||'—'}catch(e){return v}}
+function openReader(c){const r=document.getElementById('reader');
+ const url='https://judgment.judicial.gov.tw/FJUD/data.aspx?ty=JD&id='+encodeURIComponent(c.id);
+ const hl=(s,k)=>k?esc(s).split(esc(k)).join(`<mark>${esc(k)}</mark>`):esc(s);
+ r.innerHTML=`<div style="display:flex;justify-content:space-between;gap:8px"><h2>判決閱讀器<span class="owner">莊一桂</span></h2><button id="rc">關閉</button></div>
+ <p><b>${esc(c.id)}</b><br><a href="${url}" target="_blank" rel="noopener">在司法院裁判書查詢開啟全文（需連網）</a></p>
+ <table><tr><td>裁判月份</td><td>${c.m.slice(0,4)}/${c.m.slice(4)}</td></tr>
+ <tr><td>查獲地點</td><td>${esc(c.c)}${esc(c.t)} <span class="badge" style="color:${confColor(c.lc)}">信心 ${c.lc}</span>${c.rv?' <span class="badge" style="color:#b3261e">待複核</span>':''}<br><span class="note small">來源：${esc(c.ls)}</span></td></tr>
+ <tr><td>定位層級</td><td>${esc(c.lv)}${c.b?'・'+esc(c.b):''}</td></tr>
+ <tr><td>LLM 複核</td><td>${esc(c.llm||'未送 LLM（信心已達門檻或非高優先）')}</td></tr>
+ <tr><td>尿檢毒品</td><td>${esc(c.dr)}</td></tr><tr><td>濃度 ng/mL</td><td>${esc(fmtConc(c.conc,''))}${c.conc?'<br><span class="small" style="color:var(--mute)">「大於」「超過」「以上」等比較用語依品項來源句保留（濃度未用於統計）</span>':''}</td></tr><tr><td>查獲時</td><td>${c.h!=null?c.h+' 時':'—'}</td></tr><tr><td>肇事</td><td>${c.acc==='Y'?'是':'否'}</td></tr></table>
+ <p class="note small">公開版（v3.1）為保護當事人個資，不收錄判決來源句與 LLM 引文；原文請由上方連結至司法院裁判書查詢查證。</p>`;
+ r.classList.add('on');document.getElementById('rc').onclick=()=>r.classList.remove('on')}
+d3.select('#metric').on('change',e=>{S.metric=e.target.value;drawMap()});
+d3.select('#period').on('change',e=>{S.period=e.target.value;drawMap()});
+d3.select('#reset').on('click',()=>{S.county=S.town=S.brush=null;drawMap();drawTL();drawSide()});
+
+/* ================= 圖 3 SHOC 熱點疊合 ================= */
+// 圖 3 狀態：A、B 各自的類別（毒駕 d／酒駕 a）與期間；thr＝A 的門檻百分比；
+//   thrB＝B 的門檻百分比（null 表示與 A 相同，DT5 才會不同）；carry＝B 沿用 A 的判決率門檻值（DT2）
+const SH={aK:'d',aP:'all',bK:'a',bP:'all',thr:20,thrB:null,carry:false};
+// 四個常用任務（v3 依熊恩審閱意見：DT2 改為後期沿用前期門檻值；第 4 個任務由重複的 DT4 改為 DT5）
+const PRE=[['DT4 毒駕 vs 酒駕（全期）',{aK:'d',aP:'all',bK:'a',bP:'all',thr:20,thrB:null,carry:false}],
+ ['DT1 毒駕 2024 下半年 vs 2025 下半年（各自門檻）',{aK:'d',aP:'2024H2',bK:'d',bP:'2025H2',thr:20,thrB:null,carry:false}],
+ ['DT2 毒駕 2025 上半年 → 2026 上半年（沿用前期門檻）',{aK:'d',aP:'2025H1',bK:'d',bP:'2026H1',thr:20,thrB:null,carry:true}],
+ ['DT5 毒駕全期 30% vs 60%',{aK:'d',aP:'all',bK:'d',bP:'all',thr:30,thrB:60,carry:false}]];
+document.getElementById('presets').innerHTML='<span>常用任務</span>'+PRE.map((p,i)=>`<button data-pi="${i}">${p[0]}</button>`).join('');
+document.querySelectorAll('[data-pi]').forEach(b=>b.onclick=()=>{Object.assign(SH,PRE[+b.dataset.pi][1]);syncShoc();drawShoc()});
+['aP','bP'].forEach(id=>{const s=d3.select('#'+id);s.append('option').attr('value','all').text('全期');PER.forEach(p=>s.append('option').attr('value',p).text(perName(p)))});
+document.getElementById('thr').innerHTML=[10,20,30].map(v=>`<button data-th="${v}">${v}%</button>`).join('');
+// 門檻按鈕：A、B 用同一個門檻（取消 DT5 的不同門檻）
+document.querySelectorAll('[data-th]').forEach(b=>b.onclick=()=>{SH.thr=+b.dataset.th;SH.thrB=null;syncShoc();drawShoc()});
+// DT2 開關：B 沿用 A 的判決率門檻值
+document.getElementById('carry').onclick=()=>{SH.carry=!SH.carry;if(SH.carry)SH.thrB=null;syncShoc();drawShoc()};
+['aK','aP','bK','bP'].forEach(id=>document.getElementById(id).onchange=e=>{SH[id]=e.target.value;syncShoc();drawShoc()});
+// 讓下拉選單與門檻按鈕顯示目前狀態
+function syncShoc(){['aK','aP','bK','bP'].forEach(id=>document.getElementById(id).value=SH[id]);
+ document.querySelectorAll('[data-th]').forEach(b=>b.classList.toggle('on',SH.thrB===null&&+b.dataset.th===SH.thr));
+ const cb=document.getElementById('carry'),same=SH.aK===SH.bK;           // 毒駕與酒駕的判決率尺度不同，不能沿用
+ if(!same)SH.carry=false;cb.disabled=!same;cb.classList.toggle('on',SH.carry)}
+syncShoc();
+// SHOC 熱點定義：依判決率（件數 ÷ 人口）由高到低排序鄉鎮，累計件數到全國總件數的 thr% 為止；人口未滿 1 萬不列入
+//   回傳 {set：熱點鄉鎮代碼, cut：最後一個納入鄉鎮的判決率＝這次的判決率門檻值}
+//   rateCut 有值時（DT2），不再累計，直接取判決率 ≥ rateCut 的鄉鎮
+function hotSet(k,p,thr,rateCut){const cnt=t=>p==='all'?(k==='d'?t.dui:t.alc):t.per[p][k==='d'?2:3];
+ const arr=D.towns.filter(t=>t.pop>=10000).map(t=>({t,n:cnt(t),r:cnt(t)/t.pop})).filter(x=>x.n>0).sort((a,b)=>b.r-a.r);
+ const set=new Set();let cut=null;
+ if(rateCut!=null){for(const x of arr){if(x.r<rateCut)break;set.add(x.t.code);cut=x.r}return {set,cut:rateCut}}
+ const tot=d3.sum(D.towns,cnt);let acc=0;for(const x of arr){if(acc>=tot*thr/100)break;set.add(x.t.code);acc+=x.n;cut=x.r}return {set,cut}}
+// 三色集合：只在 A（橘）、只在 B（綠，與全站酒駕同色；v3 起不用藍色，避免和圖 1 冷點混淆）、共同（紫）
+const SHC={a:C.dui,b:C.alc,ab:'#5b2a86',none:'#efe9e2'};
+// 圖 3：疊合地圖＋右側列出三個集合的鄉鎮與重合度（Jaccard）
+function drawShoc(){const el=document.getElementById('shocmap');if(!el.clientWidth)return;const W=el.clientWidth,H=el.clientHeight;
+ const tB=SH.thrB??SH.thr,HA=hotSet(SH.aK,SH.aP,SH.thr),HB=hotSet(SH.bK,SH.bP,tB,SH.carry?HA.cut:null),A=HA.set,B=HB.set;
+ const per10=r=>r==null?'—':(r*1e5).toFixed(1);                        // 門檻值換成「每十萬人件數」（該期未年化）顯示
+ const lab=(k,p)=>(k==='d'?'毒駕':'酒駕')+'・'+(p==='all'?'全期':perName(p));
+ const cls=code=>A.has(code)&&B.has(code)?'ab':A.has(code)?'a':B.has(code)?'b':'none';
+ const path=d3.geoPath(proj(W,H));const svg=d3.select(el).html('').append('svg');
+ svg.append('g').selectAll('path').data(mainland).join('path').attr('d',path).attr('fill',f=>SHC[cls(f.properties.TOWNCODE)]).attr('stroke','#fff').attr('stroke-width',.35)
+  .on('mousemove',(e,f)=>{const t=f.d;if(t)showTip(e,`<b>${t.c}${t.t}</b><br>${{a:'只在 A',b:'只在 B',ab:'A、B 共同熱點',none:'都不是'}[cls(t.code)]}`)}).on('mouseleave',hideTip);
+ svg.append('g').selectAll('path').data(counties.filter(f=>!isOff(cName(f)))).join('path').attr('d',path).attr('fill','none').attr('stroke',C.ink).attr('stroke-width',.5).attr('pointer-events','none');
+ const la=`A＝${lab(SH.aK,SH.aP)}`,lb=`B＝${lab(SH.bK,SH.bP)}`;
+ document.getElementById('shoclg').innerHTML=`<span><i style="background:${SHC.a}"></i>只在 A（${la}）</span><span><i style="background:${SHC.b}"></i>只在 B（${lb}）</span><span><i style="background:${SHC.ab}"></i>A∩B 共同熱點</span><span><i style="background:${SHC.none}"></i>都不是</span><span>門檻：${SH.carry?`A 前 ${SH.thr}% 件數；B 沿用 A 的判決率門檻值（DT2）`:tB!==SH.thr?`A 前 ${SH.thr}%、B 前 ${tB}% 件數（DT5）`:`前 ${SH.thr}% 件數`}</span>`;
+ const grp=k=>D.towns.filter(t=>cls(t.code)===k).sort((a,b)=>a.c.localeCompare(b.c));
+ const byC=k=>d3.rollups(grp(k),v=>v.map(t=>t.t).join('、'),t=>t.c).map(([c,s])=>`<b>${c}</b>：${s}`).join('<br>')||'（無）';
+ const jac=grp('ab').length/(grp('a').length+grp('b').length+grp('ab').length||1);
+ document.getElementById('shocside').innerHTML=`<h2>${la}<br>${lb}</h2><p>共同熱點 <b>${grp('ab').length}</b> 個、只在 A <b>${grp('a').length}</b> 個、只在 B <b>${grp('b').length}</b> 個；重合度（Jaccard，共同 ÷ 聯集）<b>${pct(jac)}</b>。</p><p class="small">判決率門檻值（每十萬人件數，該期未年化）：A ${per10(HA.cut)}；B ${per10(HB.cut)}${SH.carry?'（沿用 A）':''}。</p>
+ <h3 style="color:${SHC.ab}">A∩B 共同</h3><p class="small">${byC('ab')}</p><h3 style="color:${SHC.a}">只在 A</h3><p class="small">${byC('a')}</p><h3 style="color:${SHC.b}">只在 B</h3><p class="small">${byC('b')}</p>`}
+
+/* ================= 圖 4 Peña-Araya 時空雙變數 ================= */
+let STM='sm',stHi=null;
+document.querySelectorAll('[data-st]').forEach(b=>b.onclick=()=>{STM=b.dataset.st;document.querySelectorAll('[data-st]').forEach(x=>x.classList.toggle('on',x===b));drawST()});
+// 指數＝縣市該期每十萬人件數 ÷ 全國同期平均；毒駕、酒駕各自計算，才能放在同一軸比較
+const IDX=(()=>{const o={};for(const k of ['d','a']){o[k]={};for(const p of PER){const tot=d3.sum(D.counties,c=>CH.get(c.c)?.get(p)?.[k]||0),pp=d3.sum(D.counties,c=>c.pop);
+ for(const c of D.counties){(o[k][c.c]??={})[p]=((CH.get(c.c)?.get(p)?.[k]||0)/c.pop)/(tot/pp)}}}return o})();
+// 指數的發散色：低於全國為藍、等於全國為灰、高於全國為橘（以 log2 對稱）
+const DIV=d3.scaleDiverging(t=>d3.interpolateRgbBasis([C.c2,'#ece6df',C.dui])(t)).domain([-1.3,0,1.3]).clamp(true);
+const divCol=v=>DIV(Math.log2(Math.max(v,.05)));
+// 圖 4 圖例
+function stLegend(){document.getElementById('stlg').innerHTML=[0.4,0.6,0.8,1,1.25,1.6,2.5].map(v=>`<span><i style="background:${divCol(v)}"></i>${v}</span>`).join('')+'<span>指數（全國平均＝1）</span>'+(STM==='mb'?`<span><i style="background:${C.dui}"></i>毒駕</span><span><i style="background:${C.alc}"></i>酒駕</span>`:'')}
+// 跨圖高亮：滑過任一縣市，所有小圖與方格同步標示
+function hiST(c){stHi=c;d3.selectAll('.stc').attr('stroke',d=>cName(d)===c?C.ink:'#fff').attr('stroke-width',d=>cName(d)===c?2:.4).style('opacity',d=>!c||cName(d)===c?1:.55);d3.selectAll('.mbg').style('opacity',d=>!c||d===c?1:.35).select('rect').attr('stroke',d=>d===c?C.ink:'none').attr('stroke-width',2)}
+// 圖 4：R1 小倍數（毒駕、酒駕各 5 期）或 R3 方格地圖＋迷你長條
+function drawST(){const box=document.getElementById('stbox');stLegend();const cty=counties.filter(f=>!isOff(cName(f)));
+ if(STM==='sm'){document.getElementById('stcap').innerHTML='R1：要回答「某一期，哪些縣市偏高？」——上列毒駕、下列酒駕，各期一張，同一色階。';
+  box.innerHTML=['d','a'].map(k=>`<h3>${k==='d'?'毒駕':'酒駕'}</h3><div class="multi">${PER.map(p=>`<div><span class="small">${perName(p)}</span><div class="fig" id="sm${k}${p}"></div></div>`).join('')}</div>`).join('');
+  for(const k of ['d','a'])for(const p of PER){const f=document.getElementById('sm'+k+p),W=f.clientWidth,H=f.clientHeight,path=d3.geoPath(proj(W,H,4));
+   d3.select(f).append('svg').selectAll('path').data(cty).join('path').attr('class','stc').attr('d',path).attr('fill',d=>divCol(IDX[k][cName(d)]?.[p]??1)).attr('stroke','#fff').attr('stroke-width',.4)
+    .on('mousemove',(e,d)=>{hiST(cName(d));showTip(e,`<b>${cName(d)}</b> ${perName(p)}<br>${k==='d'?'毒駕':'酒駕'}指數 ${(IDX[k][cName(d)]?.[p]??0).toFixed(2)}`)}).on('mouseleave',()=>{hiST(null);hideTip()})}}
+ else{document.getElementById('stcap').innerHTML='R3：要回答「某縣市在整段期間怎麼變？毒駕和酒駕是否同步？」——方格地圖（每縣市一格、位置固定，避免 Dorling 圖的位置漂移），格底色＝全期毒駕指數，格內長條＝五期毒駕（橘）與酒駕（綠）指數，虛線＝1.0。';
+  box.innerHTML='<div class="fig" id="mbfig" style="min-height:720px"></div>';const f=document.getElementById('mbfig'),W=f.clientWidth,H=f.clientHeight;
+  const POS={'臺北市':[3,0],'基隆市':[4,0],'桃園市':[2,1],'新北市':[3,1],'宜蘭縣':[4,1],'新竹市':[1,2],'新竹縣':[2,2],'苗栗縣':[1,3],'臺中市':[2,3],'南投縣':[3,3],'花蓮縣':[4,3],'彰化縣':[1,4],'雲林縣':[2,4],'嘉義縣':[3,4],'嘉義市':[2,5],'臺東縣':[4,5],'臺南市':[2,6],'高雄市':[3,6],'屏東縣':[3,7],'連江縣':[0,0],'金門縣':[0,1],'澎湖縣':[0,4]};
+  const cw=Math.min((W-10)/5,170),ch=Math.min((H-10)/8,88),ox=(W-cw*5)/2;
+  const svg=d3.select(f).append('svg');const totD=d3.sum(D.counties,c=>c.dui),pp=d3.sum(D.counties,c=>c.pop);
+  const ymax=3,bh=ch-34,yb=d3.scaleLinear().domain([0,ymax]).range([0,bh]).clamp(true);
+  const gs=svg.selectAll('g').data(Object.keys(POS)).join('g').attr('class','mbg').attr('transform',c=>`translate(${ox+POS[c][0]*cw+3},${POS[c][1]*ch+3})`)
+   .on('mousemove',(e,c)=>{hiST(c);showTip(e,`<b>${c}</b><br>`+PER.map(p=>`${perName(p)}：毒駕 ${IDX.d[c][p].toFixed(2)}・酒駕 ${IDX.a[c][p].toFixed(2)}`).join('<br>'))}).on('mouseleave',()=>{hiST(null);hideTip()});
+  gs.append('rect').attr('width',cw-6).attr('height',ch-6).attr('rx',6).attr('fill',c=>{const x=D.counties.find(d=>d.c===c);return divCol(x?(x.dui/x.pop)/(totD/pp):1)}).attr('opacity',.55);
+  gs.append('text').attr('x',6).attr('y',15).attr('font-size',12).attr('font-weight',700).attr('fill',C.ink).text(c=>c);
+  gs.append('text').attr('x',cw-10).attr('y',15).attr('text-anchor','end').attr('font-size',11).attr('fill',C.ink).text(c=>{const x=D.counties.find(d=>d.c===c);return x?((x.dui/x.pop)/(totD/pp)).toFixed(2):''});
+  const bw=(cw-20)/(PER.length*2+PER.length-1);
+  gs.each(function(c){const g=d3.select(this).append('g').attr('transform',`translate(7,${ch-12})`);
+   PER.forEach((p,i)=>[['d',C.dui],['a',C.alc]].forEach(([k,col],j)=>g.append('rect').attr('x',(i*3+j)*bw).attr('y',-yb(IDX[k][c][p])).attr('width',bw-1).attr('height',yb(IDX[k][c][p])).attr('rx',1.5).attr('fill',col)));
+   g.append('line').attr('x1',0).attr('x2',cw-20).attr('y1',-yb(1)).attr('y2',-yb(1)).attr('stroke',C.ink).attr('stroke-dasharray','2 2').attr('stroke-width',.8)});
+  svg.append('text').attr('x',ox+3).attr('y',H-4).attr('font-size',11).attr('fill',C.mute).text('每格右上數字＝全期毒駕指數；長條由左至右為 2024 上半年 → 2026 上半年；長條上限 3.0');}
+ if(stHi)hiST(stHi)}
+
+/* ================= 圖 5 CriPAV ================= */
+// 走勢四型的顏色（件數未滿 20 的分局為灰）
+const TRC={'最近才多':C.dui,'以前多':C.c2,'一直都有':C.alc,'中期多':C.c4,'件數<20':'#cfc6bc'};
+D.counties.map(c=>c.c).forEach(c=>d3.select('#bcty').append('option').text(c));
+document.getElementById('wsl').oninput=drawB;document.getElementById('bcty').onchange=drawB;
+let bPick=null;
+// 圖 5（CriPAV）：分局散佈圖；綜合分數＝(1−w)×√(強度/最大)＋w×機率，前 20 名加黑框，虛線為第 20 名的等分數線
+function drawB(){const el=document.getElementById('bfig');if(!el.clientWidth)return;const W=el.clientWidth,H=el.clientHeight,m={l:52,r:16,t:14,b:40};
+ const w=+document.getElementById('wsl').value/100,cty=document.getElementById('bcty').value;
+ const bs=D.bureaus,imax=d3.max(bs,b=>b.i);
+ const x=d3.scaleLinear().domain([0,1]).range([m.l,W-m.r]),y=d3.scaleSqrt().domain([0,imax]).nice().range([H-m.b,m.t]);
+ const score=b=>(1-w)*Math.sqrt(b.i/imax)+w*b.p;
+ const top=new Set([...bs].sort((a,b)=>score(b)-score(a)).slice(0,20).map(b=>b.b));
+ document.getElementById('wtxt').textContent=`權重：強度 ${Math.round((1-w)*100)}%・機率 ${Math.round(w*100)}%　（黑框＝綜合分數前 20 名分局）`;
+ const svg=d3.select(el).html('').append('svg');
+ svg.append('g').selectAll('line').data(y.ticks(5)).join('line').attr('x1',m.l).attr('x2',W-m.r).attr('y1',y).attr('y2',y).attr('stroke',C.line);
+ // 選取線：score = 第 20 名分數 的等值線
+ const s20=d3.min([...top].map(k=>score(bs.find(b=>b.b===k))));
+ const line=d3.range(0,1.001,.01).map(p=>{const v=(s20-w*p)/(1-w||1e-9);return [p,v<0?0:v>1?null:v*v*imax]}).filter(d=>d[1]!=null);
+ if(w<.999)svg.append('path').datum(line).attr('d',d3.line().x(d=>x(d[0])).y(d=>y(d[1]))).attr('fill','none').attr('stroke',C.ink).attr('stroke-dasharray','5 4');
+ else svg.append('line').attr('x1',x(s20)).attr('x2',x(s20)).attr('y1',m.t).attr('y2',H-m.b).attr('stroke',C.ink).attr('stroke-dasharray','5 4');
+ svg.append('g').attr('transform',`translate(0,${H-m.b})`).call(d3.axisBottom(x).tickFormat(pct).ticks(5)).call(axisStyle);
+ svg.append('g').attr('transform',`translate(${m.l},0)`).call(d3.axisLeft(y).ticks(5).tickSize(0)).call(g=>g.select('.domain').remove()).call(axisStyle);
+ svg.append('text').attr('x',W-m.r).attr('y',H-6).attr('text-anchor','end').attr('font-size',12).attr('fill',C.mute).text('機率：31 個月中有判決的月份比例 →');
+ svg.append('text').attr('x',m.l).attr('y',m.t-2).attr('font-size',12).attr('fill',C.mute).text('↑ 強度：毒駕判決件數（平方根刻度）');
+ const pts=[...bs].sort((a,b)=>top.has(a.b)-top.has(b.b));
+ svg.append('g').selectAll('circle').data(pts).join('circle').attr('cx',b=>x(b.p)).attr('cy',b=>y(b.i)).attr('r',b=>top.has(b.b)?6.5:4.5)
+  .attr('fill',b=>TRC[b.k]).attr('stroke',b=>top.has(b.b)?C.ink:'#fff').attr('stroke-width',b=>top.has(b.b)?1.6:1).style('opacity',b=>!cty||b.c===cty?1:.15).style('cursor','pointer')
+  .on('mousemove',(e,b)=>showTip(e,`<b>${b.b}</b><br>強度 ${b.i} 件・機率 ${pct(b.p)}<br>走勢：${b.k}`)).on('mouseleave',hideTip).on('click',(e,b)=>{bPick=b;drawBsel(top,score)});
+ svg.append('g').selectAll('text').data(pts.filter(b=>top.has(b.b)&&(!cty||b.c===cty)).slice(-8)).join('text').attr('x',b=>x(b.p)-9).attr('y',b=>y(b.i)+4).attr('text-anchor','end').attr('font-size',11).attr('fill',C.ink).text(b=>b.b.replace(/^(.{2,3}?[縣市])/,'').replace('分局',''));
+ document.getElementById('blg').innerHTML=Object.entries(TRC).map(([k,v])=>`<span><i style="background:${v};border-radius:50%"></i>${k}（${bs.filter(b=>b.k===k).length}）</span>`).join('');
+ // 群中心
+ const tf=document.getElementById('tfig'),TW=tf.clientWidth,TH=tf.clientHeight,mm={l:34,r:70,t:8,b:22};const Q=D.meta.trend_qtrs;
+ const tx=d3.scalePoint().domain(Q).range([mm.l,TW-mm.r]),ty=d3.scaleLinear().domain([0,d3.max(Object.values(D.meta.trend_cent).flat())]).nice().range([TH-mm.b,mm.t]);
+ const ts=d3.select(tf).html('').append('svg');
+ ts.append('g').attr('transform',`translate(0,${TH-mm.b})`).call(d3.axisBottom(tx).tickValues(Q.filter((d,i)=>i%4===0||i===Q.length-1)).tickFormat((d,i)=>d===Q[Q.length-1]?'Q3*':d.replace('Q',' Q'))).call(axisStyle);
+ ts.append('g').attr('transform',`translate(${mm.l},0)`).call(d3.axisLeft(ty).ticks(3).tickFormat(pct).tickSize(0)).call(g=>g.select('.domain').remove()).call(axisStyle);
+ Object.entries(D.meta.trend_cent).forEach(([k,v])=>{ts.append('path').datum(v).attr('d',d3.line().x((d,i)=>tx(Q[i])).y(d=>ty(d))).attr('fill','none').attr('stroke',TRC[k]).attr('stroke-width',2);
+});
+ // 線尾標籤：依終點高度排序後至少相隔 13px，避免「中期多／以前多／一直都有」重疊
+ const lab=Object.entries(D.meta.trend_cent).map(([k,v])=>({k,y:ty(v[v.length-1])+4})).sort((p,q)=>p.y-q.y);
+ lab.forEach((d,i)=>{if(i&&d.y-lab[i-1].y<13)d.y=lab[i-1].y+13});
+ const over=lab.length?lab[lab.length-1].y-(TH-mm.b):0;if(over>0)lab.forEach(d=>d.y-=over);
+ lab.forEach(d=>{ts.append('circle').attr('cx',TW-mm.r+7).attr('cy',d.y-4).attr('r',3.5).attr('fill',TRC[d.k]);
+  ts.append('text').attr('x',TW-mm.r+13).attr('y',d.y).attr('font-size',11).attr('fill',C.ink).text(d.k)});
+ drawBsel(top,score)}
+// 圖 5 右側：點選分局的季別長條與前 20 名清單
+function drawBsel(top,score){const el=document.getElementById('bsel');const list=D.bureaus.filter(b=>top.has(b.b)).sort((a,b)=>score(b)-score(a));
+ let h='';if(bPick){const b=bPick,mx=d3.max(b.q)||1;h+=`<h3>${b.b}</h3><p class="small">強度 ${b.i} 件・機率 ${pct(b.p)}・走勢 <b style="color:${TRC[b.k]}">${b.k}</b></p><div style="display:flex;align-items:flex-end;gap:2px;height:60px">${b.q.map((v,i)=>`<span title="${D.meta.trend_qtrs[i]}：${v} 件" style="flex:1;background:${C.dui};height:${v/mx*100}%;border-radius:3px 3px 0 0"></span>`).join('')}</div><p class="note small">各季件數（2024Q1→2026Q3）</p>`}
+ h+=`<h3>綜合分數前 20 名</h3><p class="small">${list.map(b=>`<span style="color:${TRC[b.k]}">●</span>${b.b}`).join('、')}</p>`;el.innerHTML=h}
+
+/* ================= 圖 6 星期×小時 ================= */
+let HK='毒駕';document.querySelectorAll('[data-hk]').forEach(b=>b.onclick=()=>{HK=b.dataset.hk;document.querySelectorAll('[data-hk]').forEach(x=>x.classList.toggle('on',x===b));drawHours()});
+// 圖 6：星期×小時熱圖（T7），右側統計夜間與週末比例
+function drawHours(){const el=document.getElementById('hfig');if(!el.clientWidth)return;const W=el.clientWidth,H=el.clientHeight,m={l:40,r:10,t:10,b:26};
+ const M=D.weekhour[HK],WD=['一','二','三','四','五','六','日'],tot=d3.sum(M.flat());
+ const x=d3.scaleBand().domain(d3.range(24)).range([m.l,W-m.r]).padding(.06),y=d3.scaleBand().domain(d3.range(7)).range([m.t,H-m.b]).padding(.06);
+ const base=HK==='毒駕'?C.dui:C.alc,col=d3.scaleSequential(d3.interpolateRgb('#fbf3ea',base)).domain([0,d3.max(M.flat())]);
+ const svg=d3.select(el).html('').append('svg');
+ svg.append('g').selectAll('g').data(M).join('g').each(function(row,i){d3.select(this).selectAll('rect').data(row).join('rect').attr('x',(v,h)=>x(h)).attr('y',y(i)).attr('width',x.bandwidth()).attr('height',y.bandwidth()).attr('rx',2).attr('fill',v=>col(v))
+  .on('mousemove',(e,v)=>{const h=row.indexOf(v);showTip(e,`星期${WD[i]} ${h}:00–${h}:59<br>${HK} ${fmt(v)} 件（${(v/tot*100).toFixed(1)}%）`)}).on('mouseleave',hideTip)});
+ svg.append('g').attr('transform',`translate(0,${H-m.b})`).call(d3.axisBottom(x).tickValues(d3.range(0,24,2)).tickSize(0)).call(g=>g.select('.domain').remove()).call(axisStyle);
+ svg.append('g').attr('transform',`translate(${m.l},0)`).call(d3.axisLeft(y).tickFormat(i=>'週'+WD[i]).tickSize(0)).call(g=>g.select('.domain').remove()).call(axisStyle);
+ const mx=d3.max(M.flat());document.getElementById('hlg').innerHTML=[0,.25,.5,.75,1].map(t=>`<span><i style="background:${col(t*mx)}"></i>${Math.round(t*mx)}</span>`).join('')+'<span>件（顏色越深越多）</span>';
+ const byH=d3.range(24).map(h=>d3.sum(M,r=>r[h])),byW=M.map(r=>d3.sum(r));const night=d3.sum(byH.filter((v,h)=>h<6||h>=21));
+ const wk=d3.sum(byW.slice(4,7)),pk=d3.maxIndex(byH);
+ document.getElementById('hside').innerHTML=`<h2>${HK}：${fmt(tot)} 件有查獲時刻</h2><p>21 時至 6 時：<b>${pct(night/tot)}</b><br>週五～週日：<b>${pct(wk/tot)}</b>（若平均分布應為 43%）<br>最多的時段：<b>${pk}:00–${pk}:59</b></p>
+ <p class="note">切換毒駕／酒駕比較兩者的時段型態。警政用途：路檢時段配置參考（期中原型「毒駕路檢規劃工具」的實資料版）。</p>`}
+
+/* ================= 圖 7 天氣 ================= */
+// 圖 7：左為溫度分箱的平均每日件數指數，右為負二項迴歸 IRR 與 95% 信賴區間
+function drawWeather(){const WX=D.weather;
+ {const el=document.getElementById('wfig1');if(!el.clientWidth)return;const W=el.clientWidth,H=el.clientHeight,m={l:40,r:10,t:10,b:34};
+  const bins=WX['毒駕'].temp.filter(d=>d.days>=200).map(d=>d.t);
+  const avg=k=>{const v=WX[k].temp;return d3.sum(v,d=>d.mean*d.days)/d3.sum(v,d=>d.days)};
+  const x0=d3.scaleBand().domain(bins).range([m.l,W-m.r]).padding(.2),x1=d3.scaleBand().domain(['毒駕','酒駕']).range([0,x0.bandwidth()]).padding(.1);
+  const val=(k,t)=>{const d=WX[k].temp.find(d=>d.t===t);return d.mean/avg(k)};
+  const y=d3.scaleLinear().domain([0,d3.max(bins.flatMap(t=>[val('毒駕',t),val('酒駕',t)]))*1.08]).range([H-m.b,m.t]);
+  const svg=d3.select(el).html('').append('svg');
+  svg.append('line').attr('x1',m.l).attr('x2',W-m.r).attr('y1',y(1)).attr('y2',y(1)).attr('stroke',C.ink).attr('stroke-dasharray','4 3');
+  bins.forEach(t=>['毒駕','酒駕'].forEach(k=>svg.append('rect').attr('x',x0(t)+x1(k)).attr('width',x1.bandwidth()).attr('y',y(val(k,t))).attr('height',H-m.b-y(val(k,t))).attr('rx',2).attr('fill',k==='毒駕'?C.dui:C.alc)
+   .on('mousemove',e=>showTip(e,`均溫 ${t}–${t+2}°C<br>${k} 指數 ${val(k,t).toFixed(2)}（縣市日數 ${fmt(WX[k].temp.find(d=>d.t===t).days)}）`)).on('mouseleave',hideTip)));
+  svg.append('g').attr('transform',`translate(0,${H-m.b})`).call(d3.axisBottom(x0).tickFormat(t=>t+'°')).call(axisStyle);
+  svg.append('g').attr('transform',`translate(${m.l},0)`).call(d3.axisLeft(y).ticks(4).tickSize(0)).call(g=>g.select('.domain').remove()).call(axisStyle);
+  svg.append('text').attr('x',W-m.r).attr('y',H-4).attr('text-anchor','end').attr('font-size',11).attr('fill',C.mute).text('當日縣市均溫（2°C 一箱）')}
+ {const el=document.getElementById('wfig2'),W=el.clientWidth,H=el.clientHeight,m={l:110,r:20,t:10,b:30};
+  const rows=[['每升高 1°C','temp_per_1C'],['雨天（≥1mm）','rain_day']];
+  const y0=d3.scaleBand().domain(rows.map(r=>r[0])).range([m.t,H-m.b]).padding(.3),y1=d3.scaleBand().domain(['毒駕','酒駕']).range([0,y0.bandwidth()]).padding(.3);
+  const x=d3.scaleLinear().domain([.85,1.12]).range([m.l,W-m.r]);
+  const svg=d3.select(el).html('').append('svg');
+  svg.append('line').attr('x1',x(1)).attr('x2',x(1)).attr('y1',m.t).attr('y2',H-m.b).attr('stroke',C.ink).attr('stroke-dasharray','4 3');
+  rows.forEach(([lab,key])=>['毒駕','酒駕'].forEach(k=>{const r=WX[k].irr[key],yy=y0(lab)+y1(k)+y1.bandwidth()/2,col=k==='毒駕'?C.dui:C.alc;
+   svg.append('line').attr('x1',x(r.lo)).attr('x2',x(r.hi)).attr('y1',yy).attr('y2',yy).attr('stroke',col).attr('stroke-width',2.5);
+   svg.append('circle').attr('cx',x(r.irr)).attr('cy',yy).attr('r',6).attr('fill',col).attr('stroke','#fff').attr('stroke-width',2)
+    .on('mousemove',e=>showTip(e,`${k}・${lab}<br>IRR ${r.irr.toFixed(3)}（${r.lo.toFixed(3)}–${r.hi.toFixed(3)}）`)).on('mouseleave',hideTip);
+   svg.append('text').attr('x',x(r.hi)+6).attr('y',yy+4).attr('font-size',11).attr('fill',C.ink).text(`${k} ${((r.irr-1)*100).toFixed(1)}%`)}));
+  svg.append('g').attr('transform',`translate(0,${H-m.b})`).call(d3.axisBottom(x).ticks(6)).call(axisStyle);
+  svg.append('g').attr('transform',`translate(${m.l},0)`).call(d3.axisLeft(y0).tickSize(0)).call(g=>g.select('.domain').remove()).call(axisStyle)}
+ const dt=WX['毒駕'].irr.temp_per_1C,dr=WX['毒駕'].irr.rain_day;
+ document.getElementById('wnote').innerHTML=`毒駕：每升高 1°C 件數約 ${((dt.irr-1)*100).toFixed(1)}%（95% CI ${((dt.lo-1)*100).toFixed(1)}～${((dt.hi-1)*100).toFixed(1)}%）；雨天 ${((dr.irr-1)*100).toFixed(1)}%（信賴區間跨過 0，不顯著）。右圖係數取自林聖偉期中原型（2013 年起 §185-3 案件、縣市×日負二項迴歸）；左圖為 2024/01–2026/01 的描述統計，因毒駕件數逐月成長、較熱的月份多落在後期，左圖會高估溫度效果，應以右圖為準。溫度與件數的關係可能來自夏季出遊、夜間活動等共同因素，不代表因果。`}
+
+/* ================= 圖 8 依托咪酯 ================= */
+// 圖 8：各縣市首見依托咪酯月份（點，大小＝累計件數）＋全國月趨勢線
+function drawDrug(){const el=document.getElementById('dfig');if(!el.clientWidth)return;const W=el.clientWidth,H=el.clientHeight,m={l:64,r:16,t:16,b:30};
+ const first=[...D.meta.eto_first].sort((a,b)=>a.first<b.first?-1:a.first>b.first?1:b.n-a.n);
+ const allm=d3.timeMonths(new Date(2025,2,1),new Date(2026,7,1)).map(d3.timeFormat('%Y%m'));
+ const x=d3.scalePoint().domain(allm).range([m.l,W-m.r]),y=d3.scaleBand().domain(first.map(d=>d.c)).range([m.t,H*.62]).padding(.3);
+ const svg=d3.select(el).html('').append('svg');
+ svg.append('g').selectAll('line').data(first).join('line').attr('x1',d=>x(d.first)).attr('x2',W-m.r).attr('y1',d=>y(d.c)+y.bandwidth()/2).attr('y2',d=>y(d.c)+y.bandwidth()/2).attr('stroke',C.line).attr('stroke-width',2);
+ svg.append('g').selectAll('circle').data(first).join('circle').attr('cx',d=>x(d.first)).attr('cy',d=>y(d.c)+y.bandwidth()/2).attr('r',d=>3+Math.sqrt(d.n)/2).attr('fill',C.dui).attr('stroke','#fff').attr('stroke-width',2)
+  .on('mousemove',(e,d)=>showTip(e,`${d.c}：首見 ${d.first.slice(0,4)}/${d.first.slice(4)}，累計 ${d.n} 件`)).on('mouseleave',hideTip);
+ svg.append('g').selectAll('text').data(first).join('text').attr('x',m.l-8).attr('y',d=>y(d.c)+y.bandwidth()/2+4).attr('text-anchor','end').attr('font-size',12).attr('fill',C.ink).text(d=>d.c);
+ const nat=allm.map(mm=>D.meta.eto_nat[mm]||0); /* 全國月計含未載縣市者 */const y2=d3.scaleLinear().domain([0,d3.max(nat)]).nice().range([H-m.b,H*.68]);
+ svg.append('path').datum(nat).attr('d',d3.line().x((d,i)=>x(allm[i])).y(d=>y2(d))).attr('fill','none').attr('stroke',C.dui).attr('stroke-width',2);
+ svg.append('g').selectAll('circle.n').data(nat).join('circle').attr('cx',(d,i)=>x(allm[i])).attr('cy',d=>y2(d)).attr('r',4).attr('fill',C.dui).on('mousemove',(e,d)=>showTip(e,`全國 ${allm[nat.indexOf(d)]}：${d} 件`)).on('mouseleave',hideTip);
+ const mi=d3.maxIndex(nat);svg.append('text').attr('x',x(allm[mi])-6).attr('y',y2(nat[mi])-6).attr('text-anchor','end').attr('font-size',12).attr('fill',C.ink).text(`最高 ${nat[mi]} 件（${allm[mi].slice(0,4)}/${allm[mi].slice(4)}）`);
+ svg.append('g').attr('transform',`translate(${m.l},0)`).call(d3.axisLeft(y2).ticks(3).tickSize(0)).call(g=>g.select('.domain').remove()).call(axisStyle);
+ svg.append('g').attr('transform',`translate(0,${H-m.b})`).call(d3.axisBottom(x).tickValues(allm.filter((d,i)=>i%3===0)).tickFormat(d=>d.slice(0,4)+'/'+d.slice(4))).call(axisStyle)}
+
+/* ================= 圖 9 法院 ================= */
+// 圖 9：各地院毒駕／酒駕堆疊長條與毒駕占比
+function drawCourts(){const by=d3.rollups(D.court,v=>({d:d3.sum(v,x=>x.d),a:d3.sum(v,x=>x.a)}),r=>r.ct).filter(d=>d[1].d+d[1].a>0).sort((a,b)=>b[1].d-a[1].d);const mx=d3.max(by,b=>b[1].d+b[1].a);
+ document.getElementById('crows').innerHTML=by.map(([k,v])=>`<div class="r" title="毒駕 ${v.d}、酒駕 ${v.a}"><span>${k.replace('地方法院','')}</span><div class="bar"><span style="width:${v.d/mx*100}%;background:${C.dui}"></span><span style="width:${v.a/mx*100}%;background:${C.alc}"></span></div><span class="num">${fmt(v.d)}／${pct(v.d/(v.d+v.a))}</span></div>`).join('')}
+
+/* ================= 圖 10 語意地圖 ================= */
+let SC='k';document.querySelectorAll('[data-sc]').forEach(b=>b.onclick=()=>{SC=b.dataset.sc;document.querySelectorAll('[data-sc]').forEach(x=>x.classList.toggle('on',x===b));drawSem()});
+// 類別色固定順序（已用色盲驗證程式檢查）
+const CAT=[C.dui,C.c2,C.alc,C.c4,C.c5];
+// 圖 10：語意地圖（Canvas 畫 1 萬多點）；quadtree 找滑鼠最近的點；可依語意群、縣市、年份上色
+function drawSem(){const cs=CASES.filter(c=>c.x!=null);const el=document.getElementById('sfig');if(!el.clientWidth)return;const W=el.clientWidth,H=el.clientHeight;
+ let key,col,items;
+ if(SC==='k'){key=c=>String(c.k);items=Object.entries(D.meta.sem).map(([k,s])=>[k,s.label,s.n,s.terms]);}
+ else if(SC==='c'){const top=d3.rollups(cs,v=>v.length,c=>c.c).sort((a,b)=>b[1]-a[1]).slice(0,5).map(d=>d[0]);key=c=>top.includes(c.c)?c.c:'其他';items=[...top.map(t=>[t,t,cs.filter(c=>c.c===t).length]),['其他','其他縣市',cs.filter(c=>!top.includes(c.c)).length]]}
+ else{key=c=>c.m.slice(0,4);items=['2024','2025','2026'].map(y=>[y,y+' 年',cs.filter(c=>c.m.startsWith(y)).length])}
+ const dom=items.map(d=>d[0]);col=k=>k==='其他'?'#cfc6bc':CAT[dom.indexOf(k)%5];
+ const x=d3.scaleLinear().domain(d3.extent(cs,c=>c.x)).range([12,W-12]),y=d3.scaleLinear().domain(d3.extent(cs,c=>c.y)).range([H-12,12]);
+ const cv=d3.select(el).html('').append('canvas').attr('width',W*devicePixelRatio).attr('height',H*devicePixelRatio).node(),ctx=cv.getContext('2d');ctx.scale(devicePixelRatio,devicePixelRatio);
+ const order=[...cs].sort((a,b)=>(key(a)==='其他')-(key(b)==='其他')).reverse();
+ order.forEach(c=>{ctx.fillStyle=col(key(c));ctx.globalAlpha=.55;ctx.fillRect(x(c.x)-1.5,y(c.y)-1.5,3,3)});
+ const qt=d3.quadtree(cs,c=>x(c.x),c=>y(c.y));
+ cv.onmousemove=e=>{const r=cv.getBoundingClientRect(),p=qt.find(e.clientX-r.left,e.clientY-r.top,8);p?showTip(e,`${esc(p.id)}<br>${D.meta.sem[p.k].label}<br>${esc(p.c)}${esc(p.t)}・${esc(p.dr)}`):hideTip()};
+ cv.onclick=e=>{const r=cv.getBoundingClientRect(),p=qt.find(e.clientX-r.left,e.clientY-r.top,8);if(p)openReader(p)};cv.onmouseleave=hideTip;
+ document.getElementById('slg').innerHTML='<h2>圖例</h2>'+items.map(([k,lab,n,terms])=>`<p><span class="tag" style="background:${col(k)}">${fmt(n)}</span> <b>${lab}</b>${terms?'<br><span class="note small">'+terms.join('、')+'</span>':''}</p>`).join('')+
+ '<p class="note">分群主要依「毒品級別」與「敘事寫法」分開；地名、路名與數字已先移除。Silhouette 0.15，群界線模糊，只供探索。</p>'}
+
+/* ================= 圖 11 資料品質 ================= */
+D.counties.map(c=>c.c).forEach(c=>d3.select('#qcty').append('option').text(c));
+document.getElementById('qcty').onchange=drawQ;document.getElementById('qf').onchange=drawQ;
+// 圖 11：信心分數分布、定位層級、LLM 複核結果與待複核清單
+function drawQ(){const el=document.getElementById('qfig');if(!el.clientWidth)return;const W=el.clientWidth,H=el.clientHeight,m={l:46,r:10,t:16,b:40};
+ const lv=[[0,'0 無地點'],[.4,'0.4'],[.5,'0.5 兩版不一致'],[.7,'0.7'],[.8,'0.8 LLM 補上'],[.9,'0.9']];
+ const cnt=lv.map(([v,l])=>[l,CASES.filter(c=>Math.abs(c.lc-v)<.01).length,v]);
+ const x=d3.scaleBand().domain(cnt.map(d=>d[0])).range([m.l,W-m.r]).padding(.25),y=d3.scaleLinear().domain([0,d3.max(cnt,d=>d[1])]).nice().range([H-m.b,m.t]);
+ const svg=d3.select(el).html('').append('svg');
+ svg.append('g').selectAll('rect').data(cnt).join('rect').attr('x',d=>x(d[0])).attr('width',x.bandwidth()).attr('y',d=>y(d[1])).attr('height',d=>H-m.b-y(d[1])).attr('rx',3).attr('fill',d=>confColor(d[2]))
+  .on('mousemove',(e,d)=>showTip(e,`信心 ${d[0]}：${fmt(d[1])} 件`)).on('mouseleave',hideTip);
+ svg.append('g').selectAll('text').data(cnt).join('text').attr('x',d=>x(d[0])+x.bandwidth()/2).attr('y',d=>y(d[1])-4).attr('text-anchor','middle').attr('font-size',11.5).attr('fill',C.ink).text(d=>fmt(d[1]));
+ svg.append('g').attr('transform',`translate(0,${H-m.b})`).call(d3.axisBottom(x).tickSize(0)).call(axisStyle);
+ document.getElementById('qlg').innerHTML=`<span><i style="background:#2b7a3e"></i>≥0.9 直接採用</span><span><i style="background:#a8781a"></i>0.7–0.8</span><span><i style="background:#b3261e"></i>&lt;0.7 需複核</span><span><i style="background:#6f6055"></i>0 未擷取（多為判決遮蔽）</span>`;
+ const L=D.meta.level,lt=d3.sum(Object.values(L));
+ document.getElementById('qlv').innerHTML=Object.entries(L).map(([k,v])=>`<div class="r"><span class="small">${k}</span><div class="bar"><span style="width:${v/lt*100}%;background:${C.c2}"></span></div><span class="num">${fmt(v)}</span></div>`).join('');
+ const lm=d3.rollups(CASES.filter(c=>c.llm),v=>v.length,c=>c.llm).sort((a,b)=>b[1]-a[1]),lmx=d3.max(lm,d=>d[1]);
+ document.getElementById('qllm').innerHTML=lm.map(([k,v])=>`<div class="r"><span class="small">${k}</span><div class="bar"><span style="width:${v/lmx*100}%;background:${C.c4}"></span></div><span class="num">${v}</span></div>`).join('')+'<p class="note small">無有效答案 214 件中約 156 件是判決本身遮蔽地點，LLM 也無從判斷。</p>';
+ const cty=document.getElementById('qcty').value,f=document.getElementById('qf').value;
+ const flt={rv:c=>c.rv,llm:c=>c.llm==='補上規則缺漏'||c.llm==='與規則不一致',mask:c=>c.llm==='無有效答案'}[f];
+ const cs=CASES.filter(c=>flt(c)&&(!cty||c.c===cty));document.getElementById('qn').textContent=`共 ${fmt(cs.length)} 件，顯示前 300 件`;
+ const Lq=document.getElementById('qlist');Lq.innerHTML=cs.slice(0,300).map(caseRow).join('');bindCases(Lq,cs)}
+
+/* ================= 方法與限制 ================= */
+// 方法與限制表
+function drawAbout(){const rows=[
+['資料範圍','司法院裁判書開放資料，地方法院刑事判決，刑法 §185-3 第 1 項第 3、4 款，2024/01–2026/07 裁判月份；毒駕 13,570 件（含 50 件「酒毒併存、主文再判為毒駕」；原 13,579 件經全文複核剔除純酒駕或非毒駕 9 件）','以「裁判月份」計，非案發月份；判決有數月延遲'],
+['欄位擷取','規則 v5：只從尿液／唾液檢驗結果句擷取品項與濃度；地點以「時間→地點→為警攔查」句型評分，保留來源句與信心分數。人工核對 10 件建基準（10/10），外部 50 件驗證未改錯','約四成判決地點被遮蔽為「○○區」，只能靠分局推估'],
+['LLM 複核','信心 &lt;0.9 的高優先 390 件交院內 gemma4:31b，要求引用原句，引文須在原文中逐字找到才採用；地點引文通過 84.6%、品項 92.8%','LLM 只作參考；不一致 21 件＋抽查 4 件，共 25 件已人工判定並修正地點（其中 1 件一判決多次犯行、以來源句地點計）'],
+['空間單位','鄉鎮明確者直接使用；只有分局者，依「分局×鄉鎮」共現比例分配','分配為推估；分局轄區與行政區不完全重合'],
+['判決率','每十萬人年化 = 件數 ÷ 2025/12 戶籍人口 × 10⁵ × 12/31，以全域經驗貝氏法（Marshall 1991）平滑','戶籍人口≠活動人口；觀光、通勤區偏高'],
+['Gi* 熱點','Queen 鄰接 ∪ 4 近鄰權重，9,999 次置換，p&lt;.05；期末新增 Benjamini-Hochberg FDR 校正','FDR 後只剩少數熱點；判決率反映執法強度，非盛行率'],
+['熱點疊合（SHOC）','依判決率排序鄉鎮、累計至總件數 10／20／30% 為熱點，比較 A−B、B−A、A∩B；做 DT1、DT2（沿用前期門檻）、DT4、DT5','以鄉鎮面量圖為格，不是 SHOC 的 KDE 等值線（MSKDE），有 MAUP 問題；用件數累計而非密度積分；人口 &lt;1 萬排除；DT3（夜間 vs 日間）因查獲時刻只涵蓋約 45% 判決而未做'],
+['強度×機率（CriPAV）','分局層級；強度＝件數，機率＝有判決月份比例；季別形狀 KMeans k=4','分局欄位約八成判決有（10,723 件）；以判決月份計'],
+['時段與天氣','林聖偉原型資料：查獲日、時與 ERA5 逐日天氣；負二項迴歸','與 v4 的擷取方法不同，件數略有差異'],
+['語意地圖','犯罪事實段 TF-IDF(字元 2–3 gram) → SVD 50 維 → UMAP；KMeans k=5','群界模糊，只供探索；372 件無座標（含期末新增 50 件）'],
+['評估','以 T1–T8 任務（T8 查證為附加）請 LLM（Claude、gemma4:31b、Gemini／ChatGPT）操作評估，並請組員實測','LLM 模擬評估不能取代實務者評估']];
+ document.getElementById('mt').innerHTML=rows.map(r=>`<tr>${r.map(c=>`<td>${c}</td>`).join('')}</tr>`).join('')}
+
+route();drawSide();
+</script>
+</body>
+</html>
